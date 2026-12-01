@@ -1,4 +1,4 @@
-const API = "https://trainhpdq.onrender.com/api/quiz";
+const API = "/hpdq/quiz/api/quiz";
 let adminToken = sessionStorage.getItem("hpdqQuizAdminToken") || "";
 let currentSession = JSON.parse(sessionStorage.getItem("hpdqQuizSession") || "null");
 // Older single-admin sessions do not carry role metadata; require a fresh sign-in after the role migration.
