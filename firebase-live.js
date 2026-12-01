@@ -76,7 +76,7 @@ export const HPDQFirebase={
     return ()=>{active=false;clearInterval(timer);};
   },
   async joinRoom(code,name){
-    const data=await request("/room/"+encodeURIComponent(code)+"/join",{method:"POST",body:JSON.stringify({name})});
+    const data=await request("/rooms/"+encodeURIComponent(code)+"/join",{method:"POST",body:JSON.stringify({name})});
     localStorage.setItem("hpdqQuizGuest:"+code,JSON.stringify({participantId:data.participantId,name:data.name}));
     return data;
   },
