@@ -17,6 +17,7 @@ if (!ADMIN_PASSWORD) throw new Error("Missing ADMIN_PASSWORD environment variabl
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const db = new Database(path.join(DATA_DIR, "data.db"));
 db.pragma("journal_mode = WAL");
+db.pragma("busy_timeout = 5000");
 db.pragma("foreign_keys = ON");
 db.exec(`
   CREATE TABLE IF NOT EXISTS users (
@@ -318,17 +319,28 @@ app.get("/api/quiz/rooms/:code", (req, res) => {
   res.json({ name: room.title, started: !!room.started, participants: participants.map(p => ({ name: p.name, joinedAt: p.joined_at })) });
 });
 
+const doJoin = db.transaction((code, name) => {
+  const room = db.prepare("SELECT * FROM rooms WHERE code=?").get(code);
+  if (!room) return { status: 404, error: "Mã phòng không tồn tại" };
+  if (room.started || room.status !== "waiting") return { status: 409, error: "Cuộc thi đã bắt đầu" };
+  const { n } = db.prepare("SELECT COUNT(*) as n FROM participants WHERE room_id=?").get(room.id);
+  if (n >= 500) return { status: 409, error: "Phòng đã đủ 500 người" };
+  const participantId = crypto.randomUUID();
+  db.prepare("INSERT INTO participants (id,room_id,name,joined_at) VALUES (?,?,?,?)").run(participantId, room.id, name, Date.now());
+  return { status: 200, participantId, name };
+});
+
 app.post("/api/quiz/rooms/:code/join", (req, res) => {
   const { code } = req.params;
   const name = String(req.body?.name || "").trim();
   if (!/^\d{6}$/.test(code) || !name || name.length > 100) return res.status(400).json({ error: "Mã phòng hoặc họ tên không hợp lệ" });
-  const room = db.prepare("SELECT * FROM rooms WHERE code=?").get(code);
-  if (!room) return res.status(404).json({ error: "Mã phòng không tồn tại" });
-  if (room.started || room.status !== "waiting") return res.status(409).json({ error: "Cuộc thi đã bắt đầu" });
-  if (db.prepare("SELECT COUNT(*) as n FROM participants WHERE room_id=?").get(room.id).n >= 300) return res.status(409).json({ error: "Phòng đã đủ 300 người" });
-  const participantId = crypto.randomUUID();
-  db.prepare("INSERT INTO participants (id,room_id,name,joined_at) VALUES (?,?,?,?)").run(participantId, room.id, name, Date.now());
-  res.json({ ok: true, participantId, name });
+  try {
+    const result = doJoin(code, name);
+    if (result.status !== 200) return res.status(result.status).json({ error: result.error });
+    res.json({ ok: true, participantId: result.participantId, name: result.name });
+  } catch (e) {
+    res.status(503).json({ error: "Máy chủ đang quá tải, vui lòng thử lại." });
+  }
 });
 
 app.get("/api/quiz/room/:code/participant/:participantId", (req, res) => {
